@@ -26,7 +26,9 @@ import {
 	generateMessageIDV2,
 	generateParticipantHashV2,
 	generateWAMessage,
+	generateWAMessageContent,
 	generateWAMessageFromContent,
+	generateStandardQualityImage,
 	preparePollOptionImages,
 	getStatusCodeForMediaRetry,
 	getUrlFromDirectPath,
@@ -1462,8 +1464,63 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 					messageId: generateMessageIDV2(sock.user?.id),
 					...options
 				}
-				const pollData = await preparePollOptionImages(jid, content, configMedia)
-				const fullMsg = await generateWAMessage(jid, pollData.content, configMedia)
+				// HD / original is a dual upload, not a proto flag: the parent is
+				// the standard-quality copy, the child (sent below) is the
+				// HD / original copy associated to it. See WAProto
+				// MessageAssociation + ContextInfo.PairedMediaType.
+				// No video transcoder exists in Baileys, so for video the
+				// parent is the same file; for images it is downscaled
+				// to 1600px when sharp / jimp is available.
+				const hdQuality =
+					typeof content === 'object' &&
+					('image' in content || 'video' in content) &&
+					'hd' in content &&
+					(content as any).hd &&
+					!isJidNewsletter(jid) &&
+					!('viewOnce' in content && (content as any).viewOnce) &&
+					!('edit' in content) &&
+					!('ptv' in content && (content as any).ptv)
+						? ((content as any).hd === 'original' ? 'original' : 'hd')
+						: null
+				const hdMediaType = hdQuality ? ('image' in content ? 'image' : 'video') : null
+				let parentContent: AnyMessageContent = content
+				if (hdQuality && hdMediaType) {
+					let parentMedia: any = (content as any)[hdMediaType]
+					if (hdMediaType === 'image') {
+						try {
+							const sdMedia = await generateStandardQualityImage(parentMedia, logger)
+							if (sdMedia) {
+								parentMedia = sdMedia
+							}
+						} catch (err) {
+							logger?.debug({ err }, 'SD downscale failed, sending original as parent')
+						}
+					}
+
+					const { hd: _hd, width: _w, height: _h, ...rest } = content as any
+					parentContent = {
+						...rest,
+						[hdMediaType]: parentMedia,
+						contextInfo: {
+							...((content as any).contextInfo || {}),
+							pairedMediaType:
+								hdMediaType === 'image'
+									? proto.ContextInfo.PairedMediaType.SD_IMAGE_PARENT
+									: proto.ContextInfo.PairedMediaType.SD_VIDEO_PARENT
+						}
+					}
+				}
+
+				const pollData = await preparePollOptionImages(jid, parentContent, {
+					...configMedia,
+					// parent and child share the same media URL; do not let
+					// the cache return the SD copy for the HD/original child
+					mediaCache: hdQuality ? undefined : configMedia.mediaCache
+				})
+				const fullMsg = await generateWAMessage(jid, pollData.content, {
+					...configMedia,
+					mediaCache: hdQuality ? undefined : configMedia.mediaCache
+				})
 				const isNewsletter = isJidNewsletter(jid)
 				const isEventMsg = 'event' in content && !!content.event
 				const isDeleteMsg = 'delete' in content && !!content.delete
@@ -1576,6 +1633,99 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 								await processingMutex.mutex(() => upsertMessage(optionMsg, 'append'))
 							})
 						}
+					}
+				}
+
+				// HD / original dual upload: send the high-quality copy as a
+				// second message associated to the parent above, following
+				// the poll-option-image pattern. The meta value
+				// (hd_image / hd_video / original_image / original_video)
+				// is the string WhatsApp itself uses (found in the
+				// official APK, v2.26.49.70).
+				if (hdQuality && hdMediaType) {
+					const isHd = hdQuality === 'hd'
+					const associationType =
+						hdMediaType === 'image'
+							? isHd
+								? proto.MessageAssociation.AssociationType.HD_IMAGE_DUAL_UPLOAD
+								: proto.MessageAssociation.AssociationType.ORIGINAL_IMAGE_DUAL_UPLOAD
+							: isHd
+								? proto.MessageAssociation.AssociationType.HD_VIDEO_DUAL_UPLOAD
+								: proto.MessageAssociation.AssociationType.ORIGINAL_VIDEO_DUAL_UPLOAD
+					const pairedMediaType =
+						hdMediaType === 'image'
+							? isHd
+								? proto.ContextInfo.PairedMediaType.HD_IMAGE_CHILD
+								: proto.ContextInfo.PairedMediaType.ORIGINAL_IMAGE_CHILD
+							: isHd
+								? proto.ContextInfo.PairedMediaType.HD_VIDEO_CHILD
+								: proto.ContextInfo.PairedMediaType.ORIGINAL_VIDEO_CHILD
+					const metaType =
+						hdMediaType === 'image'
+							? isHd
+								? 'hd_image'
+								: 'original_image'
+							: isHd
+								? 'hd_video'
+								: 'original_video'
+
+					try {
+						const childMediaContent: AnyMessageContent =
+							hdMediaType === 'image'
+								? { image: (content as any).image, contextInfo: { pairedMediaType } }
+								: { video: (content as any).video, contextInfo: { pairedMediaType } }
+						const childContent = await generateWAMessageContent(childMediaContent, {
+							...configMedia,
+							mediaCache: undefined,
+							jid
+						})
+						const childMsg = generateWAMessageFromContent(
+							jid,
+							{
+								...childContent,
+								messageContextInfo: {
+									messageSecret: randomBytes(32),
+									messageAssociation: {
+										parentMessageKey: fullMsg.key,
+										associationType
+									}
+								}
+							},
+							{
+								userJid,
+								messageId: generateMessageIDV2(userJid)
+							}
+						)
+
+						if (!childMsg.message) {
+							throw new Boom('Failed to generate HD/original child message', { statusCode: 500 })
+						}
+
+						await relayMessage(jid, childMsg.message, {
+							messageId: childMsg.key.id!,
+							useCachedGroupMetadata: options.useCachedGroupMetadata,
+							statusJidList: options.statusJidList,
+							additionalAttributes,
+							additionalNodes: [
+								{
+									tag: 'meta',
+									attrs: {
+										message_association_type: metaType
+									},
+									content: undefined
+								}
+							]
+						})
+						if (config.emitOwnEvents) {
+							process.nextTick(async () => {
+								await processingMutex.mutex(() => upsertMessage(childMsg, 'append'))
+							})
+						}
+					} catch (err) {
+						// Parent was already relayed; do not fail the whole
+						// send (and risk a retry duplicating the parent).
+						// The parent is still a valid standard-quality message.
+						logger?.warn({ err, key: fullMsg.key }, 'HD/original dual upload failed, parent was already sent')
 					}
 				}
 

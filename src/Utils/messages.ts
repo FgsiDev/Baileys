@@ -62,6 +62,8 @@ type MediaUploadData = {
 	height?: number
 	waveform?: Uint8Array
 	backgroundArgb?: number
+	/** dual-upload request, handled in sendMessage — never sent in the proto */
+	hd?: boolean | 'original'
 }
 
 const MIMETYPE_MAP: { [T in MediaType]?: string } = {
@@ -177,6 +179,8 @@ export const prepareWAMessageMedia = async (
 		media: (message as any)[mediaType]
 	}
 	delete (uploadData as any)[mediaType]
+	// `hd` is a send-time dual-upload request, not a proto field
+	delete (uploadData as any).hd
 	// check if cacheable + generate cache key
 	const cacheableKey =
 		typeof uploadData.media === 'object' &&

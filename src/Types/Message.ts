@@ -202,6 +202,13 @@ export type AnyMediaMessageContent = (
 			image: WAMediaUpload
 			caption?: string
 			jpegThumbnail?: string
+			/**
+			 * Send a second, higher-quality copy as a dual upload.
+			 * `true` = HD, `'original'` = original quality.
+			 * The first (parent) message is the standard-quality copy,
+			 * the second is associated to it via `messageAssociation`.
+			 */
+			hd?: boolean | 'original'
 	  } & Mentionable &
 			Contextable &
 			WithDimensions)
@@ -212,6 +219,13 @@ export type AnyMediaMessageContent = (
 			jpegThumbnail?: string
 			/** if set to true, will send as a `video note` */
 			ptv?: boolean
+			/**
+			 * Send a second, higher-quality copy as a dual upload.
+			 * `true` = HD, `'original'` = original quality.
+			 * Note: Baileys has no video transcoder, so the
+			 * standard-quality parent is the same file for video.
+			 */
+			hd?: boolean | 'original'
 	  } & Mentionable &
 			Contextable &
 			WithDimensions)

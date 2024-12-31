@@ -217,6 +217,59 @@ export const extractImageThumb = async (bufferOrFilePath: Readable | Buffer | st
 export const encodeBase64EncodedStringForUpload = (b64: string) =>
 	encodeURIComponent(b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/\=+$/, ''))
 
+/** Long edge of the standard-quality copy WhatsApp sends alongside an HD/original copy */
+export const SD_IMAGE_MAX_DIMENSION = 1600
+
+/**
+ * Downscale an image to standard quality (max 1600px on the long edge).
+ * Returns `null` when the image is already standard quality, or when no
+ * image-processing library (sharp / jimp) is available — callers must
+ * fall back to the original file in that case.
+ */
+export const generateStandardQualityImage = async (
+	mediaUpload: WAMediaUpload,
+	logger?: ILogger
+): Promise<Buffer | null> => {
+	const { stream } = await getStream(mediaUpload)
+	const buffer = await toBuffer(stream)
+
+	let lib: ImageProcessingLibrary
+	try {
+		lib = await getImageProcessingLibrary()
+	} catch (err) {
+		logger?.debug('no image processing library for SD downscale, using original: ' + err)
+		return null
+	}
+
+	if ('sharp' in lib && typeof lib.sharp?.default === 'function') {
+		const img = lib.sharp.default(buffer)
+		const { width, height } = await img.metadata()
+		if (!width || !height || Math.max(width, height) <= SD_IMAGE_MAX_DIMENSION) {
+			return null
+		}
+
+		return img.resize(SD_IMAGE_MAX_DIMENSION, SD_IMAGE_MAX_DIMENSION, { fit: 'inside' }).jpeg({ quality: 80 }).toBuffer()
+	}
+
+	if ('jimp' in lib && lib.jimp) {
+		const jimp = await lib.jimp.Jimp.read(buffer)
+		if (Math.max(jimp.width, jimp.height) <= SD_IMAGE_MAX_DIMENSION) {
+			return null
+		}
+
+		const scale = SD_IMAGE_MAX_DIMENSION / Math.max(jimp.width, jimp.height)
+		return jimp
+			.resize({
+				w: Math.round(jimp.width * scale),
+				h: Math.round(jimp.height * scale),
+				mode: lib.jimp.ResizeStrategy.BILINEAR
+			})
+			.getBuffer('image/jpeg', { quality: 80 })
+	}
+
+	return null
+}
+
 export const generateProfilePicture = async (
 	mediaUpload: WAMediaUpload,
 	dimensions?: { width: number; height: number }
