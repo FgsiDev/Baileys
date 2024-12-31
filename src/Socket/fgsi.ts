@@ -274,7 +274,9 @@ export const makeFgsiSocket = (config: SocketConfig) => {
 					// newer patches, so force a snapshot by resetting versions
 					const reset = Object.fromEntries(ALL_WA_PATCH_NAMES.map(name => [name, newLTHashState()]))
 					await Promise.resolve(authState.keys.set({ 'app-state-sync-version': reset })).catch(() => undefined)
-					await sock.resyncAppState(ALL_WA_PATCH_NAMES, true).catch(() => undefined)
+					await sock
+						.resyncAppState(ALL_WA_PATCH_NAMES, true)
+						.catch((error: Error) => logger.warn({ error }, 'WASA root secret app-state resync failed'))
 					root = getWasaRootSecret(jid) || (await loadWasaRootSecret(jid))
 				}
 

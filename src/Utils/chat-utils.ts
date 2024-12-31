@@ -910,7 +910,7 @@ export const processSyncAction = (
 		setWasaRootSecrets(id!, action.wasaRootSecretAction.secrets || [])
 		logger?.info({ botJid: id, count: action.wasaRootSecretAction.secrets?.length }, 'stored WASA root secrets from app state')
 	} else {
-		logger?.debug({ syncAction, id }, 'unprocessable update')
+		logger?.info({ type, actionKeys: action ? Object.keys(action) : [] }, 'unprocessable sync action')
 	}
 
 	function getChatUpdateConditional(
