@@ -249,3 +249,21 @@ export interface NewsletterSimilarOptions {
 export type NewsletterPollVoteOptions = string | string[]
 
 export type NewsletterQuestionResponseState = string
+
+export interface AccountReachoutTimelock {
+	enforcement_type: string | null
+	is_active: boolean
+	time_enforcement_ends: string
+}
+
+export interface NewChatMessageCapInfo {
+	capping_status: string
+	cycle_end_timestamp: string
+	cycle_start_timestamp: string
+	mv_status: string
+	ote_status: string
+	server_sent_timestamp: string
+	subscription_status?: string | null
+	total_quota: number
+	used_quota: number
+}
