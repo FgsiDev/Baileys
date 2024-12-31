@@ -484,14 +484,16 @@ export const getHttpStream = async (url: string | URL, options: RequestInit & { 
 		// some hosts block Node's direct HTTPS egress while curl works;
 		// fall back to curl so media/app-state blob downloads still succeed
 		const headerArgs: string[] = []
-		const headerEntries =
-			headers instanceof Headers
-				? Array.from(headers.entries())
-				: Array.isArray(headers)
-					? headers
-					: Object.entries(headers || {})
-		for (const [key, value] of headerEntries) {
-			headerArgs.push('-H', `${key}: ${value}`)
+		if (headers instanceof Headers) {
+			headers.forEach((value, key) => headerArgs.push('-H', `${key}: ${value}`))
+		} else if (Array.isArray(headers)) {
+			for (const [key, value] of headers) {
+				headerArgs.push('-H', `${key}: ${value}`)
+			}
+		} else {
+			for (const [key, value] of Object.entries(headers || {})) {
+				headerArgs.push('-H', `${key}: ${value}`)
+			}
 		}
 
 		const curl = spawn('curl', ['-sL', '--max-time', '120', ...headerArgs, url.toString()])
