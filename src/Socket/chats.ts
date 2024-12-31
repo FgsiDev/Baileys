@@ -25,7 +25,7 @@ import type {
 	WAPrivacyValue,
 	WAReadReceiptsValue
 } from '../Types'
-import { ALL_WA_PATCH_NAMES } from '../Types'
+import { ALL_WA_PATCH_NAMES, QueryIds, XWAPaths, type AccountReachoutTimelock, type NewChatMessageCapInfo } from '../Types'
 import type { QuickReplyAction } from '../Types/Bussines.js'
 import type { LabelActionBody } from '../Types/Label'
 import { SyncState } from '../Types/State'
@@ -54,6 +54,7 @@ import {
 } from '../WABinary'
 import { USyncQuery, USyncUser } from '../WAUSync'
 import { makeSocket } from './socket.js'
+import { executeWMexQuery } from './mex'
 const MAX_SYNC_ATTEMPTS = 2
 
 export const makeChatsSocket = (config: SocketConfig) => {
@@ -1176,8 +1177,30 @@ export const makeChatsSocket = (config: SocketConfig) => {
 		}, 20_000)
 	})
 
+	const fetchAccountReachoutTimelock = async (): Promise<AccountReachoutTimelock> => {
+		return executeWMexQuery<AccountReachoutTimelock>(
+			{},
+			QueryIds.REACHOUT_TIMELOCK,
+			XWAPaths.xwa2_fetch_account_reachout_timelock,
+			query,
+			generateMessageTag
+		)
+	}
+
+	const fetchNewChatMessageCap = async (): Promise<NewChatMessageCapInfo> => {
+		return executeWMexQuery<NewChatMessageCapInfo>(
+			{ input: { type: 'INDIVIDUAL_NEW_CHAT_MSG' } },
+			QueryIds.MESSAGE_CAPPING_INFO,
+			XWAPaths.xwa2_message_capping_info,
+			query,
+			generateMessageTag
+		)
+	}
+
 	return {
 		...sock,
+		fetchAccountReachoutTimelock,
+		fetchNewChatMessageCap,
 		createCallLink,
 		getBotListV2,
 		processingMutex,
