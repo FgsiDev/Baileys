@@ -17,7 +17,8 @@ import {
 	getWasaMutationsSeen,
 	getWasaRootSecret,
 	initWasaKeyStore,
-	loadWasaRootSecret
+	loadWasaRootSecret,
+	nextWasaSnapshotAttempt
 } from '../Utils/wasa'
 import { newLTHashState } from '../Utils/chat-utils'
 import { ALL_WA_PATCH_NAMES } from '../Types'
@@ -274,19 +275,28 @@ export const makeFgsiSocket = (config: SocketConfig) => {
 					// newer patches, so force a snapshot by resetting versions.
 					// One collection at a time: all-at-once snapshot resync can
 					// fail the whole transaction (rate-overlimit) before any
-					// mutation is processed.
+					// mutation is processed. Snapshot blob download needs HTTPS
+					// fetch to WhatsApp media hosts; if that keeps failing on
+					// this host, stop resetting versions (it breaks the normal
+					// patch flow) and rely on live patch delivery instead.
+					const attempt = nextWasaSnapshotAttempt()
 					for (const name of ALL_WA_PATCH_NAMES) {
-						await Promise.resolve(
-							authState.keys.set({ 'app-state-sync-version': { [name]: newLTHashState() } })
-						).catch(() => undefined)
-						await sock
-							.resyncAppState([name], true)
-							.catch((error: Error) =>
-								logger.warn(
-									{ collection: name, err: error?.stack || String(error) },
-									'WASA root secret app-state resync failed'
-								)
+						if (attempt <= 2) {
+							await Promise.resolve(
+								authState.keys.set({ 'app-state-sync-version': { [name]: newLTHashState() } })
+							).catch(() => undefined)
+						}
+
+						await sock.resyncAppState([name], attempt <= 2).catch((error: Error & { cause?: Error }) =>
+							logger.warn(
+								{
+									collection: name,
+									err: error?.stack || String(error),
+									cause: error?.cause?.message || String(error?.cause || '')
+								},
+								'WASA root secret app-state resync failed'
 							)
+						)
 						root = getWasaRootSecret(jid) || (await loadWasaRootSecret(jid))
 						if (root) {
 							break

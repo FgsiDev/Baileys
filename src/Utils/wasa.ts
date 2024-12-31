@@ -26,6 +26,8 @@ export interface WasaRootSecret {
 const activeRootSecrets = new Map<string, WasaRootSecret>()
 let mutationsSeen = 0
 export const getWasaMutationsSeen = (): number => mutationsSeen
+let snapshotAttempts = 0
+export const nextWasaSnapshotAttempt = (): number => ++snapshotAttempts
 
 // app-state only delivers the root secret once, so persist it in the auth
 // key store to survive restarts
