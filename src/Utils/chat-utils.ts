@@ -908,7 +908,7 @@ export const processSyncAction = (
 	} else if (action?.wasaRootSecretAction) {
 		// index: ["wasa_root_secret", botJid] — root secrets for Muse WASA invokes
 		setWasaRootSecrets(id!, action.wasaRootSecretAction.secrets || [])
-		logger?.debug({ botJid: id }, 'stored WASA root secrets from app state')
+		logger?.info({ botJid: id, count: action.wasaRootSecretAction.secrets?.length }, 'stored WASA root secrets from app state')
 	} else {
 		logger?.debug({ syncAction, id }, 'unprocessable update')
 	}

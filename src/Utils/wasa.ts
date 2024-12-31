@@ -1,6 +1,7 @@
 import { randomBytes } from 'crypto'
 import { proto } from '../../WAProto/index.js'
 import type { SignalKeyStore } from '../Types'
+import { jidNormalizedUser } from '../WABinary'
 import { aesEncryptGCM, hkdf } from './crypto'
 import { setBotMessageSecret } from './decode-wa-message'
 
@@ -38,6 +39,7 @@ export const setWasaRootSecrets = (
 	botJid: string,
 	entries: proto.SyncActionValue.WASARootSecretAction.IRootSecretEntry[]
 ): void => {
+	botJid = jidNormalizedUser(botJid)
 	let active: { id: string; secret: Buffer; epoch: number } | undefined
 	for (const entry of entries || []) {
 		if (!entry?.id || !entry.rootSecret) {
@@ -66,9 +68,11 @@ export const setWasaRootSecrets = (
 	}
 }
 
-export const getWasaRootSecret = (botJid: string): WasaRootSecret | undefined => activeRootSecrets.get(botJid)
+export const getWasaRootSecret = (botJid: string): WasaRootSecret | undefined =>
+	activeRootSecrets.get(jidNormalizedUser(botJid))
 
 export const loadWasaRootSecret = async (botJid: string): Promise<WasaRootSecret | undefined> => {
+	botJid = jidNormalizedUser(botJid)
 	const cached = activeRootSecrets.get(botJid)
 	if (cached) {
 		return cached
