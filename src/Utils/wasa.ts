@@ -29,6 +29,37 @@ export const getWasaMutationsSeen = (): number => mutationsSeen
 let snapshotAttempts = 0
 export const nextWasaSnapshotAttempt = (): number => ++snapshotAttempts
 
+// Forced snapshot resync is heavy (resets app-state versions, re-downloads
+// every collection) and repeated resets break the normal patch flow and can
+// wedge the session. Allow it at most once per process: the first caller
+// claims it, everyone else fails fast and relies on live patch delivery /
+// the persisted root secret. A fresh process (restart) may claim it again.
+let snapshotClaimed = false
+export const claimWasaSnapshotResync = (): boolean => {
+	if (snapshotClaimed) {
+		return false
+	}
+
+	snapshotClaimed = true
+	return true
+}
+
+// Bound any await in the WASA send path so a hung resync/key-store read
+// cannot freeze sendMetaAI (and with it the bot) indefinitely.
+export const withWasaTimeout = async <T>(promise: Promise<T>, ms: number, label: string): Promise<T> => {
+	let timer: ReturnType<typeof setTimeout> | undefined
+	try {
+		return await Promise.race([
+			promise,
+			new Promise<T>((_, reject) => {
+				timer = setTimeout(() => reject(new Error(`WASA ${label} timed out after ${ms}ms`)), ms)
+			})
+		])
+	} finally {
+		clearTimeout(timer)
+	}
+}
+
 // app-state only delivers the root secret once, so persist it in the auth
 // key store to survive restarts
 let keyStore: SignalKeyStore | undefined
@@ -83,7 +114,11 @@ export const loadWasaRootSecret = async (botJid: string): Promise<WasaRootSecret
 		return cached
 	}
 
-	const stored = await Promise.resolve(keyStore?.get('wasa-root-secret', [botJid])).catch(() => undefined)
+	const stored = await withWasaTimeout(
+		Promise.resolve(keyStore?.get('wasa-root-secret', [botJid])),
+		5_000,
+		'root secret load'
+	).catch(() => undefined)
 	const entry = stored?.[botJid]
 	if (entry?.id && entry.secret) {
 		const root = { id: entry.id, secret: Buffer.from(entry.secret, 'base64') }

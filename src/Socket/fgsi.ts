@@ -13,12 +13,13 @@ import {
 } from '../Utils/group-history'
 import { isJidGroup, isLidUser, isPnUser, jidNormalizedUser, type BinaryNode } from '../WABinary'
 import {
+	claimWasaSnapshotResync,
 	encryptWasaMessage,
 	getWasaMutationsSeen,
 	getWasaRootSecret,
 	initWasaKeyStore,
 	loadWasaRootSecret,
-	nextWasaSnapshotAttempt
+	withWasaTimeout
 } from '../Utils/wasa'
 import { newLTHashState } from '../Utils/chat-utils'
 import { ALL_WA_PATCH_NAMES } from '../Types'
@@ -270,25 +271,35 @@ export const makeFgsiSocket = (config: SocketConfig) => {
 					opts.wasaRootSecret && opts.wasaRootId
 						? { id: opts.wasaRootId, secret: opts.wasaRootSecret }
 						: getWasaRootSecret(jid) || (await loadWasaRootSecret(jid))
-				if (!root) {
-					// app-state may have delivered the root secret in a previous
+				if (!root && claimWasaSnapshotResync()) {
+					// Root secret truly missing (not in memory, not in persisted
+					// auth keys): app-state may have delivered it in a previous
 					// session before it was stored; a normal resync only fetches
 					// newer patches, so force a snapshot by resetting versions.
-					// One collection at a time: all-at-once snapshot resync can
-					// fail the whole transaction (rate-overlimit) before any
-					// mutation is processed. Snapshot blob download needs HTTPS
-					// fetch to WhatsApp media hosts; if that keeps failing on
-					// this host, stop resetting versions (it breaks the normal
-					// patch flow) and rely on live patch delivery instead.
-					const attempt = nextWasaSnapshotAttempt()
+					// This runs at most ONCE per process (claim above): repeated
+					// forced snapshots on every send/reconnect reset versions,
+					// break the normal patch flow, trigger rate-overlimit
+					// transaction rollbacks and wedge the session. Later sends
+					// fail fast below instead of resyncing again. The whole
+					// sweep is time-bounded so it cannot freeze the send path.
+					const deadline = Date.now() + 60_000
 					for (const name of ALL_WA_PATCH_NAMES) {
-						if (attempt <= 2) {
-							await Promise.resolve(
-								authState.keys.set({ 'app-state-sync-version': { [name]: newLTHashState() } })
-							).catch(() => undefined)
+						const remaining = deadline - Date.now()
+						if (remaining <= 0) {
+							logger.warn('WASA root secret snapshot resync timed out, giving up for this process')
+							break
 						}
 
-						await sock.resyncAppState([name], attempt <= 2).catch((error: Error & { cause?: Error }) =>
+						await withWasaTimeout(
+							(async () => {
+								await Promise.resolve(
+									authState.keys.set({ 'app-state-sync-version': { [name]: newLTHashState() } })
+								).catch(() => undefined)
+								await sock.resyncAppState([name], true)
+							})(),
+							remaining,
+							`snapshot resync (${name})`
+						).catch((error: Error & { cause?: Error }) =>
 							logger.warn(
 								{
 									collection: name,
