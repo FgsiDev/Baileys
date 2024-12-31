@@ -24,6 +24,7 @@ import { toNumber } from './generics'
 import type { ILogger } from './logger'
 import { LT_HASH_ANTI_TAMPERING } from './lt-hash'
 import { downloadContentFromMessage } from './messages-media'
+import { setWasaRootSecrets } from './wasa'
 
 type FetchAppStateSyncKey = (keyId: string) => Promise<proto.Message.IAppStateSyncKeyData | null | undefined>
 
@@ -904,6 +905,10 @@ export const processSyncAction = (
 							labelId: syncAction.index[1]
 						} as MessageLabelAssociation)
 		})
+	} else if (action?.wasaRootSecretAction) {
+		// index: ["wasa_root_secret", botJid] — root secrets for Muse WASA invokes
+		setWasaRootSecrets(id!, action.wasaRootSecretAction.secrets || [])
+		logger?.debug({ botJid: id }, 'stored WASA root secrets from app state')
 	} else {
 		logger?.debug({ syncAction, id }, 'unprocessable update')
 	}

@@ -12,6 +12,7 @@ import {
 	type WaShareGroupHistoryResult
 } from '../Utils/group-history'
 import { isJidGroup, isLidUser, isPnUser, jidNormalizedUser, type BinaryNode } from '../WABinary'
+import { encryptWasaMessage, getWasaRootSecret } from '../Utils/wasa'
 import { makeCommunitiesSocket } from './communities'
 
 export const makeFgsiSocket = (config: SocketConfig) => {
@@ -172,10 +173,13 @@ export const makeFgsiSocket = (config: SocketConfig) => {
 				agentEngagementType?: string
 				modeSelected?: string
 				personaId?: string
+				wasaRootSecret?: Buffer
+				wasaRootId?: string
 			} = {}
 		) => {
 			const META_AI_BOT_JID = '867051314767696@bot'
 			const META_AI_FBID = '867051314767696'
+			const MUSE_BOT_JID = '1807055946647697@bot'
 			const jid = opts.jid || META_AI_BOT_JID
 			const isGroup = isJidGroup(jid)
 			const invokerJid = opts.invokerJid || authState.creds.me?.id
@@ -236,7 +240,7 @@ export const makeFgsiSocket = (config: SocketConfig) => {
 				content = { extendedTextMessage: { text } }
 			}
 			const messageSecret = opts.messageSecret || randomBytes(32)
-			const message: proto.IMessage = {
+			let message: proto.IMessage = {
 				...content,
 				messageContextInfo: proto.MessageContextInfo.fromObject({
 					// Direct bot mode carries only messageSecret (whatsmeow);
@@ -247,6 +251,34 @@ export const makeFgsiSocket = (config: SocketConfig) => {
 				})
 			}
 			const msgId = generateMessageIDV2(invokerJid)
+			if (!isGroup && jid === MUSE_BOT_JID) {
+				// Muse requires WASA: the prompt must be wrapped in a
+				// SecretEncryptedMessage keyed by the chat's root secret,
+				// otherwise it reads (blue tick) but never replies.
+				const root =
+					opts.wasaRootSecret && opts.wasaRootId
+						? { id: opts.wasaRootId, secret: opts.wasaRootSecret }
+						: getWasaRootSecret(jid)
+				if (!root) {
+					throw new Error(
+						'no active WASA root secret for Muse — open the Muse chat on the primary phone first so the root secret syncs via app state, or pass opts.wasaRootSecret + opts.wasaRootId'
+					)
+				}
+
+				const ownLid = authState.creds.me?.lid ? jidNormalizedUser(authState.creds.me.lid) : ''
+				if (!ownLid) {
+					throw new Error('own LID not available for WASA message')
+				}
+
+				const innerMessage: proto.IMessage = {
+					...message,
+					messageContextInfo: proto.MessageContextInfo.fromObject({
+						messageSecret,
+						botMetadata: { ...botMetadata, capabilityMetadata: {} }
+					})
+				}
+				message = await encryptWasaMessage({ botJid: jid, msgId, ownLid, root, innerMessage })
+			}
 			const messageOptions = {
 				messageId: msgId,
 				quoted: opts.quoted,
@@ -268,6 +300,21 @@ export const makeFgsiSocket = (config: SocketConfig) => {
 			}
 			await relayMessage(jid, message, messageOptions)
 			setBotMessageSecret(msgId, messageSecret, jid)
+			return msgId
+		},
+		sendBotWelcomeRequest: async (jid: string) => {
+			// Bootstrap a bot chat (e.g. Muse): the welcome request is the one
+			// bot message sent without WASA wrapping.
+			const msgId = generateMessageIDV2(authState.creds.me?.id)
+			await relayMessage(
+				jid,
+				{
+					protocolMessage: {
+						type: proto.Message.ProtocolMessage.Type.REQUEST_WELCOME_MESSAGE
+					}
+				},
+				{ messageId: msgId }
+			)
 			return msgId
 		},
 		shareGroupHistory: async (
