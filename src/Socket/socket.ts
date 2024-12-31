@@ -362,6 +362,7 @@ export const makeSocket = (config: SocketConfig) => {
 	let epoch = 1
 	let keepAliveReq: NodeJS.Timeout
 	let qrTimer: NodeJS.Timeout
+	let refreshPairingQR: (() => void) | undefined
 	let closed = false
 
 	/** log & process any unexpected errors */
@@ -853,7 +854,18 @@ export const makeSocket = (config: SocketConfig) => {
 		const refNodes = getBinaryNodeChildren(pairDeviceNode, 'ref')
 		const noiseKeyB64 = Buffer.from(creds.noiseKey.public).toString('base64')
 		const identityKeyB64 = Buffer.from(creds.signedIdentityKey.public).toString('base64')
-		const advB64 = creds.advSecretKey
+		let currentRef: string | undefined
+		// the adv secret is read per render: companion_reg_refresh rotates it while a QR is shown
+		const renderQR = (ref: string) => {
+			const qr = buildPairingQRData(ref, noiseKeyB64, identityKeyB64, creds.advSecretKey, browser)
+			ev.emit('connection.update', { qr })
+		}
+
+		refreshPairingQR = () => {
+			if (currentRef && ws.isOpen) {
+				renderQR(currentRef)
+			}
+		}
 
 		let qrMs = qrTimeout || 60_000 // time to let a QR live
 		const genPairQR = () => {
@@ -867,16 +879,35 @@ export const makeSocket = (config: SocketConfig) => {
 				return
 			}
 
-			const ref = (refNode.content as Buffer).toString('utf-8')
-			const qr = buildPairingQRData(ref, noiseKeyB64, identityKeyB64, advB64, browser)
-
-			ev.emit('connection.update', { qr })
+			currentRef = (refNode.content as Buffer).toString('utf-8')
+			renderQR(currentRef)
 
 			qrTimer = setTimeout(genPairQR, qrMs)
 			qrMs = qrTimeout || 20_000 // shorter subsequent qrs
 		}
 
 		genPairQR()
+	})
+	// The server retires the registration material of an unpaired companion. WA Web
+	// accepts it with a companion_reg_refresh or pair-device-rotate-qr child, generates
+	// a new adv secret and re-renders the QR from it. Without this, the QR on screen
+	// carries a stale adv secret and scanning it fails (516), while pairing code works.
+	ws.on('CB:notification,type:companion_reg_refresh', (node: BinaryNode) => {
+		if (!getBinaryNodeChild(node, 'companion_reg_refresh') && !getBinaryNodeChild(node, 'pair-device-rotate-qr')) {
+			logger.warn({ attrs: node.attrs }, 'companion_reg_refresh without an expected child, ignoring')
+			return
+		}
+
+		// a paired session, or a pending pairing-code link, is verified against the current secret
+		if (creds.me) {
+			logger.debug('ignoring companion_reg_refresh: pairing already completed or in progress')
+			return
+		}
+
+		creds.advSecretKey = randomBytes(32).toString('base64')
+		ev.emit('creds.update', { advSecretKey: creds.advSecretKey })
+		logger.info('rotated adv secret on companion_reg_refresh')
+		refreshPairingQR?.()
 	})
 	// device paired for the first time
 	// if device pairs successfully, the server asks to restart the connection
