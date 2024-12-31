@@ -24,6 +24,8 @@ export interface WasaRootSecret {
 }
 
 const activeRootSecrets = new Map<string, WasaRootSecret>()
+let mutationsSeen = 0
+export const getWasaMutationsSeen = (): number => mutationsSeen
 
 // app-state only delivers the root secret once, so persist it in the auth
 // key store to survive restarts
@@ -40,6 +42,7 @@ export const setWasaRootSecrets = (
 	entries: proto.SyncActionValue.WASARootSecretAction.IRootSecretEntry[]
 ): void => {
 	botJid = jidNormalizedUser(botJid)
+	mutationsSeen++
 	let active: { id: string; secret: Buffer; epoch: number } | undefined
 	for (const entry of entries || []) {
 		if (!entry?.id || !entry.rootSecret) {

@@ -12,7 +12,13 @@ import {
 	type WaShareGroupHistoryResult
 } from '../Utils/group-history'
 import { isJidGroup, isLidUser, isPnUser, jidNormalizedUser, type BinaryNode } from '../WABinary'
-import { encryptWasaMessage, getWasaRootSecret, initWasaKeyStore, loadWasaRootSecret } from '../Utils/wasa'
+import {
+	encryptWasaMessage,
+	getWasaMutationsSeen,
+	getWasaRootSecret,
+	initWasaKeyStore,
+	loadWasaRootSecret
+} from '../Utils/wasa'
 import { newLTHashState } from '../Utils/chat-utils'
 import { ALL_WA_PATCH_NAMES } from '../Types'
 import { makeCommunitiesSocket } from './communities'
@@ -274,7 +280,7 @@ export const makeFgsiSocket = (config: SocketConfig) => {
 
 				if (!root) {
 					throw new Error(
-						'no active WASA root secret for Muse — open the Muse chat on the primary phone first so the root secret syncs via app state, or pass opts.wasaRootSecret + opts.wasaRootId'
+						`no active WASA root secret for Muse (wasa mutations seen: ${getWasaMutationsSeen()}) — open the Muse chat on the primary phone first so the root secret syncs via app state, or pass opts.wasaRootSecret + opts.wasaRootId`
 					)
 				}
 
