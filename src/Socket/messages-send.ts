@@ -1642,11 +1642,16 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 				}
 
 				// HD / original dual upload: send the high-quality copy as a
-				// second message associated to the parent above, following
-				// the poll-option-image pattern. The meta value
-				// (hd_image / hd_video / original_image / original_video)
-				// is the string WhatsApp itself uses (found in the
-				// official APK, v2.26.49.70).
+				// second message associated to the parent above. Structure
+				// matches a real WhatsApp capture (original image):
+				// parent = plain imageMessage, pairedMediaType
+				// SD_IMAGE_PARENT (3), no meta node; child =
+				// associatedChildMessage wrapping the imageMessage
+				// (caption repeated, pairedMediaType
+				// ORIGINAL_IMAGE_CHILD (14)), messageAssociation
+				// type 24, no meta node. Without the
+				// associatedChildMessage wrapper the receiver does not
+				// pair the child and only shows the SD parent.
 				if (hdQuality && hdMediaType) {
 					const isHd = hdQuality === 'hd'
 					const associationType =
@@ -1665,20 +1670,13 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 							: isHd
 								? proto.ContextInfo.PairedMediaType.HD_VIDEO_CHILD
 								: proto.ContextInfo.PairedMediaType.ORIGINAL_VIDEO_CHILD
-					const metaType =
-						hdMediaType === 'image'
-							? isHd
-								? 'hd_image'
-								: 'original_image'
-							: isHd
-								? 'hd_video'
-								: 'original_video'
 
 					try {
+						const { caption, width, height } = content as any
 						const childMediaContent: AnyMessageContent =
 							hdMediaType === 'image'
-								? { image: (content as any).image, contextInfo: { pairedMediaType } }
-								: { video: (content as any).video, contextInfo: { pairedMediaType } }
+								? { image: (content as any).image, caption, width, height, contextInfo: { pairedMediaType } }
+								: { video: (content as any).video, caption, width, height, contextInfo: { pairedMediaType } }
 						const childContent = await generateWAMessageContent(childMediaContent, {
 							...configMedia,
 							mediaCache: undefined,
@@ -1687,11 +1685,15 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 						const childMsg = generateWAMessageFromContent(
 							jid,
 							{
-								...childContent,
+								associatedChildMessage: { message: childContent },
 								messageContextInfo: {
 									messageSecret: randomBytes(32),
 									messageAssociation: {
-										parentMessageKey: fullMsg.key,
+										parentMessageKey: {
+											remoteJid: jid,
+											fromMe: true,
+											id: fullMsg.key.id!
+										},
 										associationType
 									}
 								}
@@ -1711,15 +1713,7 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 							useCachedGroupMetadata: options.useCachedGroupMetadata,
 							statusJidList: options.statusJidList,
 							additionalAttributes,
-							additionalNodes: [
-								{
-									tag: 'meta',
-									attrs: {
-										message_association_type: metaType
-									},
-									content: undefined
-								}
-							]
+							additionalNodes: []
 						})
 						if (config.emitOwnEvents) {
 							process.nextTick(async () => {
