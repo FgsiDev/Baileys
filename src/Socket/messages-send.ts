@@ -623,9 +623,9 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 		const meMsg: proto.IMessage = {
 			deviceSentMessage: {
 				destinationJid,
-				message
+				message: deviceSentMessageOverride || message
 			},
-			messageContextInfo: message.messageContextInfo
+			messageContextInfo: (deviceSentMessageOverride || message).messageContextInfo
 		}
 
 		const extraAttrs: BinaryNodeAttributes = {}
