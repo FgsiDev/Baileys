@@ -324,10 +324,9 @@ export const makeFgsiSocket = (config: SocketConfig) => {
 					})
 				}
 				message = await encryptWasaMessage({ botJid: jid, msgId, ownLid, root, innerMessage })
-				// own devices get the original message, not the WASA wrap
-				// (whatsmeow DSM behaviour); otherwise the phone renders the
-				// secretEncryptedMessage as "unsupported version"
-				deviceSentMessage = innerMessage
+				// own devices get a plain copy, not the WASA wrap or the bot
+				// metadata (otherwise the phone renders it as unsupported)
+				deviceSentMessage = { conversation: text }
 			}
 			const messageOptions = {
 				messageId: msgId,
