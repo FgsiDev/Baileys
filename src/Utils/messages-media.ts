@@ -1,5 +1,5 @@
 import { Boom } from '@hapi/boom'
-import { exec } from 'child_process'
+import { exec, spawn } from 'child_process'
 import * as Crypto from 'crypto'
 import { once } from 'events'
 import { createReadStream, createWriteStream, promises as fs, WriteStream } from 'fs'
@@ -473,11 +473,35 @@ export const getHttpStream = async (url: string | URL, options: RequestInit & { 
 		return Readable.from(buffer)
 	}
 
-	const response = await fetch(url.toString(), {
-		dispatcher: options.dispatcher,
-		method: 'GET',
-		headers
-	})
+	let response: Response
+	try {
+		response = await fetch(url.toString(), {
+			dispatcher: options.dispatcher,
+			method: 'GET',
+			headers
+		})
+	} catch (error) {
+		// some hosts block Node's direct HTTPS egress while curl works;
+		// fall back to curl so media/app-state blob downloads still succeed
+		const headerArgs: string[] = []
+		const headerEntries =
+			headers instanceof Headers
+				? Array.from(headers.entries())
+				: Array.isArray(headers)
+					? headers
+					: Object.entries(headers || {})
+		for (const [key, value] of headerEntries) {
+			headerArgs.push('-H', `${key}: ${value}`)
+		}
+
+		const curl = spawn('curl', ['-sL', '--max-time', '120', ...headerArgs, url.toString()])
+		curl.on('error', () => undefined)
+		if (!curl.stdout) {
+			throw error
+		}
+
+		return curl.stdout
+	}
 
 	if (!response.ok) {
 		throw new Boom(`Failed to fetch stream from ${url}`, {
