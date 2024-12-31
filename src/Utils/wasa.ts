@@ -56,13 +56,13 @@ export const setWasaRootSecrets = (
 
 	if (active) {
 		activeRootSecrets.set(botJid, { id: active.id, secret: active.secret })
-		void keyStore
-			?.set({
+		void Promise.resolve(
+			keyStore?.set({
 				'wasa-root-secret': {
 					[botJid]: { id: active.id, secret: active.secret.toString('base64') }
 				}
 			})
-			.catch(() => undefined)
+		).catch(() => undefined)
 	}
 }
 
@@ -74,7 +74,7 @@ export const loadWasaRootSecret = async (botJid: string): Promise<WasaRootSecret
 		return cached
 	}
 
-	const stored = await keyStore?.get('wasa-root-secret', [botJid]).catch(() => undefined)
+	const stored = await Promise.resolve(keyStore?.get('wasa-root-secret', [botJid])).catch(() => undefined)
 	const entry = stored?.[botJid]
 	if (entry?.id && entry.secret) {
 		const root = { id: entry.id, secret: Buffer.from(entry.secret, 'base64') }

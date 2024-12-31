@@ -267,7 +267,7 @@ export const makeFgsiSocket = (config: SocketConfig) => {
 					// session before it was stored; a normal resync only fetches
 					// newer patches, so force a snapshot by resetting versions
 					const reset = Object.fromEntries(ALL_WA_PATCH_NAMES.map(name => [name, newLTHashState()]))
-					await authState.keys.set({ 'app-state-sync-version': reset }).catch(() => undefined)
+					await Promise.resolve(authState.keys.set({ 'app-state-sync-version': reset })).catch(() => undefined)
 					await sock.resyncAppState(ALL_WA_PATCH_NAMES, true).catch(() => undefined)
 					root = getWasaRootSecret(jid) || (await loadWasaRootSecret(jid))
 				}
