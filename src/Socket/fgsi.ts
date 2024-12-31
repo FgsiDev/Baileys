@@ -261,6 +261,7 @@ export const makeFgsiSocket = (config: SocketConfig) => {
 				})
 			}
 			const msgId = generateMessageIDV2(invokerJid)
+			let deviceSentMessage: proto.IMessage | undefined
 			if (!isGroup && jid === MUSE_BOT_JID) {
 				// Muse requires WASA: the prompt must be wrapped in a
 				// SecretEncryptedMessage keyed by the chat's root secret,
@@ -323,11 +324,16 @@ export const makeFgsiSocket = (config: SocketConfig) => {
 					})
 				}
 				message = await encryptWasaMessage({ botJid: jid, msgId, ownLid, root, innerMessage })
+				// own devices get the original message, not the WASA wrap
+				// (whatsmeow DSM behaviour); otherwise the phone renders the
+				// secretEncryptedMessage as "unsupported version"
+				deviceSentMessage = innerMessage
 			}
 			const messageOptions = {
 				messageId: msgId,
 				quoted: opts.quoted,
 				links: opts.links,
+				deviceSentMessage,
 				// No <bot> stanza node for direct chat (whatsmeow sends none;
 				// the botMetadata inside the encrypted proto is the invoke).
 				additionalNodes: isGroup

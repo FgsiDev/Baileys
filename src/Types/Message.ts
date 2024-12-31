@@ -396,6 +396,8 @@ export type MessageRelayOptions = MinimalRelayOptions & {
 	/** restrict a group send to these members (+ our own devices), encrypted per device instead of the group sender key; used by group history bundles */
 	restrictedGroupTargets?: string[]
 	forceBot?: boolean
+	/** override the copy sent to own devices (DSM); used when the recipient copy is wrapped differently, e.g. WASA */
+	deviceSentMessage?: proto.IMessage
 }
 
 export type MiscMessageGenerationOptions = MinimalRelayOptions & {

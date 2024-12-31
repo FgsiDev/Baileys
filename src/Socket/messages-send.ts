@@ -592,7 +592,8 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 			useUserDevicesCache,
 			useCachedGroupMetadata,
 			statusJidList,
-			restrictedGroupTargets
+			restrictedGroupTargets,
+			deviceSentMessage: deviceSentMessageOverride
 		}: MessageRelayOptions
 	) => {
 		const meId = authState.creds.me!.id
@@ -1090,7 +1091,7 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 					? encodeWAMessage({
 							deviceSentMessage: {
 								destinationJid,
-								message: messageToSend
+								message: deviceSentMessageOverride || messageToSend
 							}
 						})
 					: encodeWAMessage(messageToSend)
