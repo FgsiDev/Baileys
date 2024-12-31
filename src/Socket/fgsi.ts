@@ -222,6 +222,10 @@ export const makeFgsiSocket = (config: SocketConfig) => {
 				...content,
 				messageContextInfo: proto.MessageContextInfo.fromObject({
 					messageSecret,
+					// Bot invokes carry the secret in botMessageSecret (field 6);
+					// without it the bot reads the prompt (blue tick) but never
+					// generates the msmsg-encrypted reply.
+					botMessageSecret: messageSecret,
 					botMetadata
 				})
 			}

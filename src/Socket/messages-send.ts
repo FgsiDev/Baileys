@@ -1214,8 +1214,12 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 
 			// Register messageSecret immediately at send time so msmsg replies can be
 			// decrypted even if they arrive before our own message echo comes back.
-			if (message.messageContextInfo?.messageSecret) {
-				setBotMessageSecret(msgId, message.messageContextInfo.messageSecret, destinationJid)
+			if (message.messageContextInfo?.botMessageSecret || message.messageContextInfo?.messageSecret) {
+				setBotMessageSecret(
+					msgId,
+					message.messageContextInfo.botMessageSecret || message.messageContextInfo.messageSecret!,
+					destinationJid
+				)
 			}
 			// Add message to retry cache if enabled
 			if (messageRetryManager && !participant) {

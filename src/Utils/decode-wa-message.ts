@@ -727,7 +727,7 @@ export const decryptMessageNode = (
 						}*/
 
 						// Cache messageSecret for future msmsg decryption
-						const secret = msg.messageContextInfo?.messageSecret
+						const secret = msg.messageContextInfo?.botMessageSecret || msg.messageContextInfo?.messageSecret
 						if (secret) {
 							const secretBuf = Buffer.isBuffer(secret)
 								? secret
