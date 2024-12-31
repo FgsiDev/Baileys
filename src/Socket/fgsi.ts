@@ -12,13 +12,15 @@ import {
 	type WaShareGroupHistoryResult
 } from '../Utils/group-history'
 import { isJidGroup, isLidUser, isPnUser, jidNormalizedUser, type BinaryNode } from '../WABinary'
-import { encryptWasaMessage, getWasaRootSecret } from '../Utils/wasa'
+import { encryptWasaMessage, getWasaRootSecret, initWasaKeyStore, loadWasaRootSecret } from '../Utils/wasa'
+import { ALL_WA_PATCH_NAMES } from '../Types'
 import { makeCommunitiesSocket } from './communities'
 
 export const makeFgsiSocket = (config: SocketConfig) => {
 	const sock = makeCommunitiesSocket(config)
 	const { logger } = config
 	const { authState, groupMetadata, relayMessage, signalRepository, waUploadToServer } = sock
+	initWasaKeyStore(authState.keys)
 
 	const resolveGroupHistoryAudience = async (
 		groupJid: string,
@@ -255,10 +257,16 @@ export const makeFgsiSocket = (config: SocketConfig) => {
 				// Muse requires WASA: the prompt must be wrapped in a
 				// SecretEncryptedMessage keyed by the chat's root secret,
 				// otherwise it reads (blue tick) but never replies.
-				const root =
+				let root =
 					opts.wasaRootSecret && opts.wasaRootId
 						? { id: opts.wasaRootId, secret: opts.wasaRootSecret }
-						: getWasaRootSecret(jid)
+						: getWasaRootSecret(jid) || (await loadWasaRootSecret(jid))
+				if (!root) {
+					// app-state may not have delivered it yet in this session
+					await sock.resyncAppState(ALL_WA_PATCH_NAMES, false).catch(() => undefined)
+					root = getWasaRootSecret(jid) || (await loadWasaRootSecret(jid))
+				}
+
 				if (!root) {
 					throw new Error(
 						'no active WASA root secret for Muse — open the Muse chat on the primary phone first so the root secret syncs via app state, or pass opts.wasaRootSecret + opts.wasaRootId'

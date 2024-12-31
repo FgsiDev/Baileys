@@ -1,5 +1,6 @@
 import { randomBytes } from 'crypto'
 import { proto } from '../../WAProto/index.js'
+import type { SignalKeyStore } from '../Types'
 import { aesEncryptGCM, hkdf } from './crypto'
 import { setBotMessageSecret } from './decode-wa-message'
 
@@ -22,6 +23,13 @@ export interface WasaRootSecret {
 }
 
 const activeRootSecrets = new Map<string, WasaRootSecret>()
+
+// app-state only delivers the root secret once, so persist it in the auth
+// key store to survive restarts
+let keyStore: SignalKeyStore | undefined
+export const initWasaKeyStore = (keys: SignalKeyStore): void => {
+	keyStore = keys
+}
 
 const toBuffer = (value: Uint8Array | Buffer): Buffer =>
 	Buffer.isBuffer(value) ? value : Buffer.from(value.buffer, value.byteOffset, value.byteLength)
@@ -48,10 +56,35 @@ export const setWasaRootSecrets = (
 
 	if (active) {
 		activeRootSecrets.set(botJid, { id: active.id, secret: active.secret })
+		void keyStore
+			?.set({
+				'wasa-root-secret': {
+					[botJid]: { id: active.id, secret: active.secret.toString('base64') }
+				}
+			})
+			.catch(() => undefined)
 	}
 }
 
 export const getWasaRootSecret = (botJid: string): WasaRootSecret | undefined => activeRootSecrets.get(botJid)
+
+export const loadWasaRootSecret = async (botJid: string): Promise<WasaRootSecret | undefined> => {
+	const cached = activeRootSecrets.get(botJid)
+	if (cached) {
+		return cached
+	}
+
+	const stored = await keyStore?.get('wasa-root-secret', [botJid]).catch(() => undefined)
+	const entry = stored?.[botJid]
+	if (entry?.id && entry.secret) {
+		const root = { id: entry.id, secret: Buffer.from(entry.secret, 'base64') }
+		activeRootSecrets.set(botJid, root)
+		setBotMessageSecret(root.id, root.secret, botJid)
+		return root
+	}
+
+	return undefined
+}
 
 export const encryptWasaMessage = async ({
 	botJid,
