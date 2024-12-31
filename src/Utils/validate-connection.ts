@@ -16,18 +16,20 @@ import { createSignalIdentity } from './signal'
 const isAndroidBrowser = (browser: [string, string, string]) =>
 	[browser[0], browser[1]].some(v => typeof v === 'string' && v.toLocaleLowerCase().includes('android'))
 
-const getUserAgent = (config: SocketConfig): proto.ClientPayload.IUserAgent => {
+const getUserAgent = (config: SocketConfig, forLogin = false): proto.ClientPayload.IUserAgent => {
+	// spoof only applies to the post-pairing login payload, never registration
+	const android = isAndroidBrowser(config.browser) || (forLogin && !!config.androidCompanionSpoof)
 	return {
 		appVersion: {
 			primary: config.version[0],
 			secondary: config.version[1],
 			tertiary: config.version[2]
 		},
-		platform: isAndroidBrowser(config.browser)
+		platform: android
 			? proto.ClientPayload.UserAgent.Platform.ANDROID
 			: proto.ClientPayload.UserAgent.Platform.WEB,
 		releaseChannel: proto.ClientPayload.UserAgent.ReleaseChannel.RELEASE,
-		osVersion: '0.1',
+		osVersion: android && forLogin ? '13' : '0.1',
 		device: 'Desktop',
 		osBuildNumber: '0.1',
 		localeLanguageIso6391: 'en',
@@ -56,14 +58,16 @@ const getWebInfo = (config: SocketConfig): proto.ClientPayload.IWebInfo => {
 	return { webSubPlatform }
 }
 
-const getClientPayload = (config: SocketConfig) => {
+const getClientPayload = (config: SocketConfig, forLogin = false) => {
 	const payload: proto.IClientPayload = {
 		connectType: proto.ClientPayload.ConnectType.WIFI_UNKNOWN,
 		connectReason: proto.ClientPayload.ConnectReason.USER_ACTIVATED,
-		userAgent: getUserAgent(config)
+		userAgent: getUserAgent(config, forLogin)
 	}
 
-	if (!isAndroidBrowser(config.browser)) {
+	// webInfo marks the session as a web companion; omit it for Android
+	// browsers and for the post-pairing Android spoof
+	if (!isAndroidBrowser(config.browser) && !(forLogin && config.androidCompanionSpoof)) {
 		payload.webInfo = getWebInfo(config)
 	}
 
@@ -73,7 +77,7 @@ const getClientPayload = (config: SocketConfig) => {
 export const generateLoginNode = (userJid: string, config: SocketConfig): proto.IClientPayload => {
 	const { user, device } = jidDecode(userJid)!
 	const payload: proto.IClientPayload = {
-		...getClientPayload(config),
+		...getClientPayload(config, true),
 		passive: true,
 		pull: true,
 		username: +user,

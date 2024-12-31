@@ -50,6 +50,10 @@ export type SocketConfig = {
 	version: WAVersion
 	/** override browser config */
 	browser: WABrowserDescription
+	/** spoof Android companion in the post-pairing login payload
+	 * (platform ANDROID, no webInfo) so the server does not treat the
+	 * session as a web companion; pairing/registration payload is unchanged */
+	androidCompanionSpoof?: boolean
 	/** agent used for fetch requests -- uploading/downloading media */
 	fetchAgent?: Agent
 	/** should the QR be printed in the terminal
