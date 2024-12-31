@@ -27,6 +27,10 @@ export const Browsers: BrowsersMap = {
 }
 
 export const getPlatformId = (browser: string) => {
+	if (browser.toUpperCase() === 'ANDROID') {
+		return proto.DeviceProps.PlatformType.ANDROID_PHONE.toString()
+	}
+
 	const platformType = proto.DeviceProps.PlatformType[browser.toUpperCase() as any]
 	return platformType ? platformType.toString() : '1' //chrome
 }
