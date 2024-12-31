@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'crypto'
+import { randomBytes } from 'crypto'
 import { proto } from '../../WAProto/index.js'
 import type { MiscMessageGenerationOptions, SocketConfig } from '../Types'
 import { encryptedStream, generateMessageIDV2, unixTimestampSeconds } from '../Utils'
@@ -190,6 +190,11 @@ export const makeFgsiSocket = (config: SocketConfig) => {
 					: botFbid === '1807055946647697'
 						? '1807055946647697$1'
 						: `${botFbid}$1`)
+			// Direct bot chat metadata is minimal (per whatsmeow send.go, whose bot
+			// sending works): personaId only. Extra fields with guessed values
+			// (invokerJid with device suffix, random session, all capabilities,
+			// metrics) make the bot read the prompt but never reply, so they are
+			// only included when explicitly passed via opts.
 			const botMetadata = isGroup
 				? {
 						botGroupMetadata: { participantsMetadata: [{ botFbid: opts.botFbid || META_AI_FBID }] },
@@ -200,12 +205,13 @@ export const makeFgsiSocket = (config: SocketConfig) => {
 					}
 				: {
 						personaId,
-						invokerJid,
-						sessionMetadata: { sessionId: opts.sessionId || randomUUID(), sessionSource: 3 },
-						capabilityMetadata: {
-							capabilities: opts.capabilities || Array.from({ length: 72 }, (_, i) => i + 1)
-						},
-						botMetricsMetadata: { destinationId: jid, destinationEntryPoint: 2 }
+						...(opts.invokerJid ? { invokerJid: opts.invokerJid } : {}),
+						...(opts.sessionId
+							? { sessionMetadata: { sessionId: opts.sessionId, sessionSource: 3 } }
+							: {}),
+						...(opts.capabilities
+							? { capabilityMetadata: { capabilities: opts.capabilities } }
+							: {})
 					}
 			let content: proto.IMessage
 			if (isGroup) {
@@ -233,11 +239,10 @@ export const makeFgsiSocket = (config: SocketConfig) => {
 			const message: proto.IMessage = {
 				...content,
 				messageContextInfo: proto.MessageContextInfo.fromObject({
+					// Direct bot mode carries only messageSecret (whatsmeow);
+					// botMessageSecret is for inline invokes and holds the
+					// HKDF-derived value, not the raw secret.
 					messageSecret,
-					// Bot invokes carry the secret in botMessageSecret (field 6);
-					// without it the bot reads the prompt (blue tick) but never
-					// generates the msmsg-encrypted reply.
-					botMessageSecret: messageSecret,
 					botMetadata
 				})
 			}
@@ -246,16 +251,20 @@ export const makeFgsiSocket = (config: SocketConfig) => {
 				messageId: msgId,
 				quoted: opts.quoted,
 				links: opts.links,
-				additionalNodes: [
-					{
-						tag: 'bot',
-						attrs: {
-							persona_type: opts.personaType || 'default',
-							agent_engagement_type: opts.agentEngagementType || (isGroup ? 'invoked' : 'direct_chat'),
-							mode_selected: opts.modeSelected || '0'
-						}
-					} as BinaryNode
-				]
+				// No <bot> stanza node for direct chat (whatsmeow sends none;
+				// the botMetadata inside the encrypted proto is the invoke).
+				additionalNodes: isGroup
+					? [
+							{
+								tag: 'bot',
+								attrs: {
+									persona_type: opts.personaType || 'default',
+									agent_engagement_type: opts.agentEngagementType || 'invoked',
+									mode_selected: opts.modeSelected || '0'
+								}
+							} as BinaryNode
+						]
+					: undefined
 			}
 			await relayMessage(jid, message, messageOptions)
 			setBotMessageSecret(msgId, messageSecret, jid)
