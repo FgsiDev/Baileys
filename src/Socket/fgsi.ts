@@ -23,7 +23,6 @@ import {
 import { newLTHashState } from '../Utils/chat-utils'
 import { ALL_WA_PATCH_NAMES } from '../Types'
 import { makeCommunitiesSocket } from './communities'
-import { QueryIds, XWAPaths, type AccountReachoutTimelock, type NewChatMessageCapInfo } from '../Types/Newsletter'
 
 export const makeFgsiSocket = (config: SocketConfig) => {
 	const sock = makeCommunitiesSocket(config)
@@ -493,22 +492,6 @@ export const makeFgsiSocket = (config: SocketConfig) => {
 				historyReceivers: audience.historyReceivers,
 				nonHistoryReceivers: audience.nonHistoryReceivers
 			}
-		},
-
-		fetchAccountReachoutTimelock: async (): Promise<AccountReachoutTimelock> => {
-			return sock.executeWMexQuery<AccountReachoutTimelock>(
-				{},
-				QueryIds.REACHOUT_TIMELOCK,
-				XWAPaths.xwa2_fetch_account_reachout_timelock
-			)
-		},
-
-		fetchNewChatMessageCap: async (): Promise<NewChatMessageCapInfo> => {
-			return sock.executeWMexQuery<NewChatMessageCapInfo>(
-				{ input: { type: 'INDIVIDUAL_NEW_CHAT_MSG' } },
-				QueryIds.MESSAGE_CAPPING_INFO,
-				XWAPaths.xwa2_message_capping_info
-			)
 		}
 	}
 }

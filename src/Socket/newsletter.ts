@@ -19,7 +19,7 @@ import type {
 	NewsletterRecommendedOptions,
 	NewsletterSimilarOptions
 } from '../Types'
-import { QueryIds, XWAPaths } from '../Types'
+import { QueryIds, XWAPaths, type AccountReachoutTimelock, type NewChatMessageCapInfo } from '../Types'
 import { generateProfilePicture } from '../Utils/messages-media'
 import { getBinaryNodeChild, getBinaryNodeChildren, S_WHATSAPP_NET } from '../WABinary'
 import { makeGroupsSocket } from './groups'
@@ -97,6 +97,22 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 		...sock,
 
 		executeWMexQuery,
+
+		fetchAccountReachoutTimelock: async (): Promise<AccountReachoutTimelock> => {
+			return executeWMexQuery<AccountReachoutTimelock>(
+				{},
+				QueryIds.REACHOUT_TIMELOCK,
+				XWAPaths.xwa2_fetch_account_reachout_timelock
+			)
+		},
+
+		fetchNewChatMessageCap: async (): Promise<NewChatMessageCapInfo> => {
+			return executeWMexQuery<NewChatMessageCapInfo>(
+				{ input: { type: 'INDIVIDUAL_NEW_CHAT_MSG' } },
+				QueryIds.MESSAGE_CAPPING_INFO,
+				XWAPaths.xwa2_message_capping_info
+			)
+		},
 
 		newsletterCreate: async (name: string, description?: string) => {
 			const variables = {
