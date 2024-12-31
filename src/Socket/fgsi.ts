@@ -271,13 +271,27 @@ export const makeFgsiSocket = (config: SocketConfig) => {
 				if (!root) {
 					// app-state may have delivered the root secret in a previous
 					// session before it was stored; a normal resync only fetches
-					// newer patches, so force a snapshot by resetting versions
-					const reset = Object.fromEntries(ALL_WA_PATCH_NAMES.map(name => [name, newLTHashState()]))
-					await Promise.resolve(authState.keys.set({ 'app-state-sync-version': reset })).catch(() => undefined)
-					await sock
-						.resyncAppState(ALL_WA_PATCH_NAMES, true)
-						.catch((error: Error) => logger.warn({ error }, 'WASA root secret app-state resync failed'))
-					root = getWasaRootSecret(jid) || (await loadWasaRootSecret(jid))
+					// newer patches, so force a snapshot by resetting versions.
+					// One collection at a time: all-at-once snapshot resync can
+					// fail the whole transaction (rate-overlimit) before any
+					// mutation is processed.
+					for (const name of ALL_WA_PATCH_NAMES) {
+						await Promise.resolve(
+							authState.keys.set({ 'app-state-sync-version': { [name]: newLTHashState() } })
+						).catch(() => undefined)
+						await sock
+							.resyncAppState([name], true)
+							.catch((error: Error) =>
+								logger.warn(
+									{ collection: name, err: error?.stack || String(error) },
+									'WASA root secret app-state resync failed'
+								)
+							)
+						root = getWasaRootSecret(jid) || (await loadWasaRootSecret(jid))
+						if (root) {
+							break
+						}
+					}
 				}
 
 				if (!root) {
