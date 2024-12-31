@@ -171,6 +171,7 @@ export const makeFgsiSocket = (config: SocketConfig) => {
 				personaType?: string
 				agentEngagementType?: string
 				modeSelected?: string
+				personaId?: string
 			} = {}
 		) => {
 			const META_AI_BOT_JID = '867051314767696@bot'
@@ -178,6 +179,17 @@ export const makeFgsiSocket = (config: SocketConfig) => {
 			const jid = opts.jid || META_AI_BOT_JID
 			const isGroup = isJidGroup(jid)
 			const invokerJid = opts.invokerJid || authState.creds.me?.id
+			// personaId is "<botFbid>$<personaId>", NOT the bot JID — with a JID
+			// here the bot reads the prompt (blue tick) but never replies.
+			// Known personas (per whatsmeow): Meta AI and Muse.
+			const botFbid = opts.botFbid || jid.split('@')[0]
+			const personaId =
+				opts.personaId ||
+				(botFbid === META_AI_FBID
+					? '867051314767696$760019659443059'
+					: botFbid === '1807055946647697'
+						? '1807055946647697$1'
+						: `${botFbid}$1`)
 			const botMetadata = isGroup
 				? {
 						botGroupMetadata: { participantsMetadata: [{ botFbid: opts.botFbid || META_AI_FBID }] },
@@ -187,7 +199,7 @@ export const makeFgsiSocket = (config: SocketConfig) => {
 						}
 					}
 				: {
-						personaId: jid,
+						personaId,
 						invokerJid,
 						sessionMetadata: { sessionId: opts.sessionId || randomUUID(), sessionSource: 3 },
 						capabilityMetadata: {
